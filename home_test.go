@@ -504,6 +504,7 @@ func TestCaptureMode(t *testing.T) {
 }
 
 func TestPKHRoundTrip(t *testing.T) {
+	t.Setenv("POKEMON_HOME_PKH_MASKS", "0x1111111111111111,0x2222222222222222,0x3333333333333333,0x4444444444444444")
 	plain := make([]byte, pkhHeader+32)
 	plain[0] = 4
 	copy(plain[2:], []byte{1, 2, 3, 4, 5, 6, 7, 8})
@@ -525,5 +526,10 @@ func TestPKHRoundTrip(t *testing.T) {
 	bad[0] = 9
 	if _, err := PKHPlain(bad); err == nil {
 		t.Fatal("unknown version must fail")
+	}
+	t.Setenv("POKEMON_HOME_PKH_MASKS", "")
+	t.Setenv("POKEMON_HOME_PKH_MASKS_FILE", "/nonexistent/pkh-masks.env")
+	if _, err := PKHWrap(plain); err == nil {
+		t.Fatal("unconfigured masks must fail")
 	}
 }

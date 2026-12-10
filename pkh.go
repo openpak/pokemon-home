@@ -5,6 +5,9 @@ import (
 	"crypto/cipher"
 	"encoding/binary"
 	"errors"
+	"os"
+	"strconv"
+	"strings"
 )
 
 // The HOME container (PKH), as documented by PKHeX's PKHeX.Core/PKM/HOME/HomeCrypto.cs (facts only,
@@ -14,13 +17,53 @@ import (
 
 const pkhHeader = 0x10
 
-func pkhKeyIV(seed uint64) (key, iv []byte) {
+func loadPKHMasks() ([4]uint64, error) {
+	var out [4]uint64
+	raw := strings.TrimSpace(os.Getenv("POKEMON_HOME_PKH_MASKS"))
+	if raw == "" {
+		path := strings.TrimSpace(os.Getenv("POKEMON_HOME_PKH_MASKS_FILE"))
+		if path == "" {
+			path = "/etc/openpak/pokemon-home-pkh-masks.env"
+		}
+		if b, err := os.ReadFile(path); err == nil {
+			for _, ln := range strings.Split(string(b), "\n") {
+				ln = strings.TrimSpace(ln)
+				if strings.HasPrefix(ln, "POKEMON_HOME_PKH_MASKS=") {
+					raw = strings.TrimSpace(strings.TrimPrefix(ln, "POKEMON_HOME_PKH_MASKS="))
+					break
+				}
+			}
+		}
+	}
+	if raw == "" {
+		return out, errors.New("POKEMON_HOME_PKH_MASKS not configured")
+	}
+	parts := strings.Split(raw, ",")
+	if len(parts) != 4 {
+		return out, errors.New("POKEMON_HOME_PKH_MASKS must have 4 hex values")
+	}
+	for i, part := range parts {
+		h := strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(part), "0x"), "0X")
+		v, err := strconv.ParseUint(h, 16, 64)
+		if err != nil {
+			return out, err
+		}
+		out[i] = v
+	}
+	return out, nil
+}
+
+func pkhKeyIV(seed uint64) (key, iv []byte, err error) {
+	masks, err := loadPKHMasks()
+	if err != nil {
+		return nil, nil, err
+	}
 	key, iv = make([]byte, 16), make([]byte, 16)
-	binary.BigEndian.PutUint64(key[0:], seed^0x0000000000000000)
-	binary.BigEndian.PutUint64(key[8:], seed&0x0000000000000000)
-	binary.BigEndian.PutUint64(iv[0:], seed^0x0000000000000000)
-	binary.BigEndian.PutUint64(iv[8:], seed|0x0000000000000000)
-	return
+	binary.BigEndian.PutUint64(key[0:], seed^masks[0])
+	binary.BigEndian.PutUint64(key[8:], seed&masks[1])
+	binary.BigEndian.PutUint64(iv[0:], seed^masks[2])
+	binary.BigEndian.PutUint64(iv[8:], seed|masks[3])
+	return key, iv, nil
 }
 
 // pkhCrypt decrypts (or encrypts) the body in place of a copy; the header is kept.
@@ -35,7 +78,10 @@ func pkhCrypt(b []byte, encrypt bool) ([]byte, error) {
 	if len(body)%16 != 0 {
 		return nil, errors.New("body is not block aligned")
 	}
-	key, iv := pkhKeyIV(binary.LittleEndian.Uint64(b[2:]))
+	key, iv, err := pkhKeyIV(binary.LittleEndian.Uint64(b[2:]))
+	if err != nil {
+		return nil, err
+	}
 	blk, err := aes.NewCipher(key)
 	if err != nil {
 		return nil, err
