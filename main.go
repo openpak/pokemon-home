@@ -38,11 +38,13 @@ func envDur(k string, d time.Duration) time.Duration {
 }
 
 func main() {
+	listeners := newHTTPGroup()
+	defer listeners.stop()
 	key := os.Getenv("HOME_INTERNAL_KEY")
 	if len(key) < 16 {
 		log.Fatal("HOME_INTERNAL_KEY is required (16+ bytes)")
 	}
-	ctx := context.Background()
+	ctx := listeners.ctx
 	db, err := OpenDB(ctx, env("HOME_DATABASE_URL", "postgres://home@localhost/home?sslmode=disable"))
 	if err != nil {
 		log.Fatal(err)
@@ -83,9 +85,13 @@ func main() {
 	if cert, k := os.Getenv("HOME_TLS_CERT"), os.Getenv("HOME_TLS_KEY"); cert != "" && k != "" {
 		tsrv := &http.Server{Addr: env("HOME_TLS_ADDR", ":21040"), Handler: app.Routes(),
 			ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 60 * time.Second}
-		go func() { log.Fatal(tsrv.ListenAndServeTLS(cert, k)) }()
+		listeners.start(tsrv, func() error { return tsrv.ListenAndServeTLS(cert, k) })
 		log.Printf("pokemon-home TLS listening on %s", tsrv.Addr)
 	}
 	log.Printf("pokemon-home listening on %s", srv.Addr)
-	log.Fatal(srv.ListenAndServe())
+	listeners.listen(srv)
+	listeners.wait()
+	flush, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	app.Rewards.Close(flush)
 }

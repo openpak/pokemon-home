@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.2.2 — 2026-12-14
+
+- Handle termination during service restarts. Allow active requests up to six seconds to finish. Long-lived connections can close at the deadline.
+
 ## v0.2.0 - 2026-11-04
 
 - Account erasure (card #120): `DELETE /internal/accounts/{account_id}/data` with `Authorization: Bearer $ACCOUNT_ERASE_KEY` on the HTTP listener (`:20200`, container network; never on the console TLS listener). Unset key = 503, wrong or missing key = 401, non-UUID = 400. Answers `{"service":"pokemon-home","rows":N}` and logs one `account erased` line.
